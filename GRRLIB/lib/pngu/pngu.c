@@ -1,6 +1,6 @@
 /********************************************************************************************
 
-PNGU Version : 0.2a
+PNGU
 
 Coder : frontier
 
@@ -51,6 +51,7 @@ struct _IMGCTX
 
 	png_bytep *row_pointers;
 	png_bytep img_data;
+	uint32_t decodedColorType;
 };
 
 
@@ -152,9 +153,10 @@ int PNGU_DecodeToYCbYCr (IMGCTX ctx, uint32_t width, uint32_t height, void *buff
 
 	// Copy image to the output buffer
 	const uint32_t buffWidth = (width + stride) / 2;
+	const uint32_t wid2 = width / 2;
 	for (uint32_t y = 0; y < height; y++)
 	{
-		for (uint32_t x = 0; x < (width / 2); x++)
+		for (uint32_t x = 0; x < wid2; x++)
 		{
 			((uint32_t *)buffer)[y*buffWidth+x] = PNGU_RGB8_TO_YCbYCr (*(ctx->row_pointers[y]+x*6), *(ctx->row_pointers[y]+x*6+1), *(ctx->row_pointers[y]+x*6+2),
 															*(ctx->row_pointers[y]+x*6+3), *(ctx->row_pointers[y]+x*6+4), *(ctx->row_pointers[y]+x*6+5));
@@ -208,7 +210,7 @@ int PNGU_DecodeToRGBA8 (IMGCTX ctx, uint32_t width, uint32_t height, void *buffe
 	const uint32_t buffWidth = width + stride;
 
 	// Check is source image has an alpha channel
-	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA) )
+	if ( (ctx->decodedColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) || (ctx->decodedColorType == PNGU_COLOR_TYPE_RGB_ALPHA) )
 	{
 		// Alpha channel present, copy image to the output buffer
 		for (uint32_t y = 0; y < height; y++)
@@ -319,14 +321,14 @@ int PNGU_DecodeTo4x4RGB5A3 (IMGCTX ctx, uint32_t width, uint32_t height, void *b
 	const uint32_t qheight = height / 4;
 
 	// Check is source image has an alpha channel
-	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA) )
+	if ( (ctx->decodedColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) || (ctx->decodedColorType == PNGU_COLOR_TYPE_RGB_ALPHA) )
 	{
 		// Alpha channel present, copy image to the output buffer
 		for (uint32_t y = 0; y < qheight; y++)
 		{
 			for (uint32_t x = 0; x < qwidth; x++)
 			{
-				int blockbase = (y * qwidth + x) * 4;
+				const int blockbase = (y * qwidth + x) * 4;
 				uint64_t tmp;
 
 				uint64_t fieldA = *((uint64_t *)(ctx->row_pointers[y*4]+x*16));
@@ -466,7 +468,7 @@ int PNGU_DecodeTo4x4RGB5A3 (IMGCTX ctx, uint32_t width, uint32_t height, void *b
 			{
 				for (uint32_t x = 0; x < qwidth; x++)
 				{
-					int blockbase = (y * qwidth + x) * 4;
+					const int blockbase = (y * qwidth + x) * 4;
 
 					uint64_t field64 = *((uint64_t *)(ctx->row_pointers[y*4]+x*12));
 					uint64_t field32 = (uint64_t) *((uint32_t *)(ctx->row_pointers[y*4]+x*12+8));
@@ -634,8 +636,8 @@ uint8_t * PNGU_DecodeTo4x4RGBA8 (IMGCTX ctx, uint32_t width, uint32_t height, in
 					y2 = ((y*yRatio)>>16);
 				}
 
-				if (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA ||
-					ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA)
+				if (ctx->decodedColorType == PNGU_COLOR_TYPE_GRAY_ALPHA ||
+					ctx->decodedColorType == PNGU_COLOR_TYPE_RGB_ALPHA)
 				{
 					if(xRatio > 0)
 						pixel = &(ctx->row_pointers[y2][x2*4]);
@@ -840,7 +842,7 @@ int PNGU_EncodeFromEFB (IMGCTX ctx, uint32_t width, uint32_t height, uint32_t st
 int PNGU_EncodeFromYCbYCr (IMGCTX ctx, uint32_t width, uint32_t height, void *buffer, uint32_t stride)
 {
 	png_uint_32 rowbytes;
-	uint32_t x, y, buffWidth;
+	uint32_t x, y;
 
 	// Erase from the context any read info
 	pngu_free_info (ctx);
@@ -917,12 +919,13 @@ int PNGU_EncodeFromYCbYCr (IMGCTX ctx, uint32_t width, uint32_t height, void *bu
 	}
 
 	// Encode YCbYCr image into RGB8 format
-	buffWidth = (width + stride) / 2;
+	const uint32_t buffWidth = (width + stride) / 2;
+	const uint32_t wid2 = width / 2;
 	for (y = 0; y < height; y++)
 	{
 		ctx->row_pointers[y] = ctx->img_data + (y * rowbytes);
 
-		for (x = 0; x < (width / 2); x++)
+		for (x = 0; x < wid2; x++)
 			PNGU_YCbYCr_TO_RGB8 ( ((uint32_t *)buffer)[y*buffWidth+x],
 				((uint8_t *) ctx->row_pointers[y]+x*6), ((uint8_t *) ctx->row_pointers[y]+x*6+1),
 				((uint8_t *) ctx->row_pointers[y]+x*6+2), ((uint8_t *) ctx->row_pointers[y]+x*6+3),
@@ -1183,27 +1186,51 @@ int pngu_decode (IMGCTX ctx, uint32_t width, uint32_t height, uint32_t stripAlph
 		return PNGU_INVALID_WIDTH_OR_HEIGHT;
 
 	// Check if color type is supported by PNGU
-	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_PALETTE) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_UNKNOWN) )
+	if (ctx->prop.imgColorType == PNGU_COLOR_TYPE_UNKNOWN)
 		return PNGU_UNSUPPORTED_COLOR_TYPE;
 
 	// Scale 16 bit samples to 8 bit
 	if (ctx->prop.imgBitDepth == 16)
         png_set_strip_16 (ctx->png_ptr);
 
+	// Expand tRNS chunk transparency to a full alpha channel
+	if (png_get_valid(ctx->png_ptr, ctx->info_ptr, PNG_INFO_tRNS))
+		png_set_tRNS_to_alpha(ctx->png_ptr);
+
 	// Remove alpha channel if we don't need it
-	if (stripAlpha && ((ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA)))
-        png_set_strip_alpha (ctx->png_ptr);
+	if (stripAlpha && (((ctx->prop.imgColorType == PNGU_COLOR_TYPE_RGB_ALPHA) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA)) ||
+		png_get_valid(ctx->png_ptr, ctx->info_ptr, PNG_INFO_tRNS)))
+		png_set_strip_alpha (ctx->png_ptr);
 
 	// Expand 1, 2 and 4 bit samples to 8 bit
 	if (ctx->prop.imgBitDepth < 8)
-        png_set_packing (ctx->png_ptr);
+		png_set_packing (ctx->png_ptr);
 
 	// Transform grayscale images to RGB
 	if ( (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY) || (ctx->prop.imgColorType == PNGU_COLOR_TYPE_GRAY_ALPHA) )
 		png_set_gray_to_rgb (ctx->png_ptr);
 
+	// Transform paletted images to RGB
+	if (ctx->prop.imgColorType == PNGU_COLOR_TYPE_PALETTE)
+		png_set_palette_to_rgb (ctx->png_ptr);
+
 	// Flush transformations
 	png_read_update_info (ctx->png_ptr, ctx->info_ptr);
+	switch (png_get_color_type(ctx->png_ptr, ctx->info_ptr))
+	{
+		case PNG_COLOR_TYPE_GRAY_ALPHA:
+			ctx->decodedColorType = PNGU_COLOR_TYPE_GRAY_ALPHA;
+			break;
+		case PNG_COLOR_TYPE_RGB:
+			ctx->decodedColorType = PNGU_COLOR_TYPE_RGB;
+			break;
+		case PNG_COLOR_TYPE_RGB_ALPHA:
+			ctx->decodedColorType = PNGU_COLOR_TYPE_RGB_ALPHA;
+			break;
+		default:
+			ctx->decodedColorType = PNGU_COLOR_TYPE_UNKNOWN;
+			break;
+	}
 
 	// Allocate memory to store the image
 	rowbytes = png_get_rowbytes (ctx->png_ptr, ctx->info_ptr);

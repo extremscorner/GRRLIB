@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased][]
+
+- Add `GRRLIB_PrintfSystemFont()` to print text using the ROM font on non-Japanese systems.
+- Allow rendering of paletted PNG images.
+- Use `SYS_MainLoop()` in all examples.
+
 ## [4.6.1][] - 2025-08-02
 
 - Fixed Makefile installation.
